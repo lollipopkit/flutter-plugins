@@ -230,6 +230,19 @@ class DesktopDropPlugin : FlutterPlugin, ActivityAware {
         }
     }
 
+    /**
+     * Whether another app may have this app read [uri]. It is read with this
+     * app's rights, so a `file://` URI (never sent legitimately since Android
+     * 7) or one of this app's own providers would hand its private data to
+     * whoever started the drag.
+     */
+    private fun readableFor(host: Activity, uri: Uri): Boolean {
+        if (uri.scheme != "content") return false
+        val authority = uri.authority ?: return false
+        val provider = host.packageManager.resolveContentProvider(authority, 0) ?: return false
+        return provider.packageName != host.packageName
+    }
+
     private fun drop(event: DragEvent): Boolean {
         val host = activity ?: return false
         val data = event.clipData ?: return false
@@ -244,11 +257,14 @@ class DesktopDropPlugin : FlutterPlugin, ActivityAware {
             item.text?.let { strings.add(mapOf("mimeType" to "text/plain", "value" to it.toString())) }
             item.htmlText?.let { strings.add(mapOf("mimeType" to "text/html", "value" to it)) }
             item.uri?.let { uri ->
-                if (uri.scheme == "content" || uri.scheme == "file") {
-                    val item = entry(host, uri)
-                    files.add(item.metadata + mapOf("source" to entries.size))
-                    entries.add(item)
-                } else urls.add(uri.toString())
+                when {
+                    uri.scheme == "content" || uri.scheme == "file" -> if (readableFor(host, uri)) {
+                        val item = entry(host, uri)
+                        files.add(item.metadata + mapOf("source" to entries.size))
+                        entries.add(item)
+                    }
+                    else -> urls.add(uri.toString())
+                }
             }
         }
         if (urls.isNotEmpty()) strings.add(mapOf("mimeType" to "text/uri-list", "value" to urls.joinToString("\r\n")))
